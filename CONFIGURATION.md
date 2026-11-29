@@ -55,18 +55,53 @@ in code, so categories and belt levels can be adjusted without a release.
   category, so these members cannot simply be created anyway.
 - `belt_map` identifies known OGS belt colors. For non-black colors, the local
   level is determined by the number in `kyuDanGrade` (for example, 7 becomes
-  `7kyu`); the old fixed color mappings are ignored. A `null` entry clears the
-  belt for a non-color grade such as `instructor`. An unknown color, missing kyu
-  number, or kyu number with no local level leaves the belt untouched and raises
-  a warning.
+  `7kyu`); the fixed levels in the map are legacy values and are ignored. A
+  `null` entry clears the belt; `instructor` is kept for exports from before
+  OGS stopped using it. An unknown color, missing kyu number, or kyu number
+  with no local level leaves the belt untouched and raises a warning. A member
+  without a grade in OGS (`grade` is `null`) has the local belt cleared.
 - `dan_grades` lists colors for which `kyuDanGrade` is interpreted as a dan
-  number. OGS has a single `black` option for every dan, so black belts resolve
+  number. In OGS every dan grade is a black belt, so black belts resolve
   through `dan_map`.
 - `dan_map` maps a dan number to a local belt level. A black belt with no dan
   number, or one outside the map, leaves the belt untouched and is flagged for
   review rather than falling back to the lowest dan.
 - `deactivate_missing` deactivates students whose member disappeared from the
   export entirely.
+
+#### Belt colors in OGS
+
+Since OGS pull request 75 (`docs/BELT_GRADES_PLAN.md` and "Belt Grades" in the
+OGS `CLAUDE.md`), OGS computes a member's belt instead of an admin choosing it:
+
+- An admin sets kyu or dan, the grade number (1-10) and the date of the latest
+  grading. OGS derives `grade` (the color) from these, the member's age and the
+  "Belt grades" table in the OGS admin panel.
+- Dan grades are always `black`. Kyu colors differ between children and youth
+  and adults, and some grades share a color with black stripes: 5 kyu is
+  `blue` for a junior and `green` for an adult, 9 kyu is `yellow` for a junior
+  and `white` with one stripe for an adult. Adult colors apply from the first
+  grading on or after the 18th birthday.
+- The export (`/api/attendance-sync/members`) is unchanged in shape: it still
+  sends `grade` and `kyuDanGrade`. Stripes and the junior or adult color scheme
+  are not exported. Grade 0 is sent as `kyuDanGrade: null`, and a member
+  without a grade has `grade: null`. `instructor` is no longer sent.
+
+What this means here:
+
+- The local belt level still comes from the number, not the color: a junior
+  `blue` 5 kyu and an adult `green` 5 kyu both become `5kyu`. No mapping needs
+  to change when the OGS colors or table change, as long as dan stays `black`
+  and every kyu color is in `belt_map`.
+- The colors of `belt_levels` in `config/system.yaml` are this application's
+  own display colors per level. They do not follow the OGS colors, so a junior
+  and an adult with the same grade look the same here.
+- After the OGS migration (`scripts/migrate-belt-grades.ts` in OGS), former
+  instructors with a grade number arrive as dan with a black belt and get a
+  belt level, instead of having it cleared. Members whose grade OGS could not
+  determine keep their belt unchanged and raise a warning, as before. The first
+  sync after the migration touches many students, since their `updatedAt`
+  changes.
 
 Admins can preview and trigger a sync from Settings in the dashboard, or call
 `POST /api/sync/members/preview`, `POST /api/sync/members/run`, and

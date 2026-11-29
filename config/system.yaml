@@ -141,7 +141,11 @@ member_sync:
 
   # Kända bältesfärger i OGS. För färger som inte är svarta bestäms kyugraden
   # av kyuDanGrade. De äldre fasta värdena nedan används inte vid synkning.
-  # null används för värden utan bälte, exempelvis instructor, och tömmer fältet.
+  # OGS räknar fram färgen från grad, ålder och graderingsdatum (barn/ungdom och
+  # vuxna har olika färger för samma kyu), men nivån här följer bara kyu-talet.
+  # Se "Belt colors in OGS" i CONFIGURATION.md.
+  # null tömmer fältet. instructor finns kvar för äldre exporter; OGS skickar
+  # det inte längre.
   belt_map:
     white: "10kyu"
     yellow: "8kyu"
@@ -153,6 +157,7 @@ member_sync:
     instructor: null
 
   # Färger där kyuDanGrade ska tolkas som dangrad i stället för kyugrad.
+  # I OGS är alla dangrader svart bälte.
   dan_grades: ["black"]
 
   # kyuDanGrade -> belt_level. Saknas dan-numret lämnas bältet orört och raden
