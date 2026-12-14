@@ -12,6 +12,7 @@ import { configRoutes } from './routes/configRoutes';
 import { reportRoutes } from './routes/reportRoutes';
 import { reportPresetRoutes } from './routes/reportPresetRoutes';
 import { memberSyncRoutes } from './routes/memberSyncRoutes';
+import { dakSettingsRoutes } from './routes/dakSettingsRoutes';
 import { metricsRoutes } from './routes/metricsRoutes';
 import { kioskAttendanceRoutes } from './routes/kioskAttendanceRoutes';
 import { kioskManagementRoutes } from './routes/kioskManagementRoutes';
@@ -69,6 +70,7 @@ app.use('/api/attendance', authenticate, attendanceRoutes);
 app.use('/api/reports', authenticate, reportRoutes);
 app.use('/api/report-presets', authenticate, reportPresetRoutes);
 app.use('/api/sync/members', authenticate, memberSyncRoutes);
+app.use('/api/dak-settings', authenticate, dakSettingsRoutes);
 
 // Health check endpoint
 app.get('/api/health', (req: Request, res: Response) => {

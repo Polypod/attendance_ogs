@@ -11,6 +11,8 @@ export type CreateStudentForm = {
   phone?: string;
   emergency_contact?: EmergencyContactForm;
   active: boolean;
+  /** Only part of the form for admins and editors, who see personal numbers. */
+  personal_number?: string;
 };
 
 export type EditStudentForm = {
@@ -20,10 +22,25 @@ export type EditStudentForm = {
   phone?: string;
   emergency_contact?: EmergencyContactForm;
   active: boolean;
+  /** Only part of the form for admins and editors, who see personal numbers. */
+  personal_number?: string;
 };
+
+/** YYYYMMDD-NNNN for twelve stored digits; anything else is shown as it is. */
+export function formatPersonalNumber(value: string | null | undefined): string {
+  if (!value) return "";
+  return /^\d{12}$/.test(value) ? `${value.slice(0, 8)}-${value.slice(8)}` : value;
+}
 
 export function buildCreateStudentPayload(form: CreateStudentForm): Record<string, unknown> {
   const payload: Record<string, unknown> = { ...form };
+
+  const personalNumber = typeof form.personal_number === "string" ? form.personal_number.trim() : "";
+  if (!personalNumber) {
+    delete payload.personal_number;
+  } else {
+    payload.personal_number = personalNumber;
+  }
 
   const phone = typeof form.phone === "string" ? form.phone.trim() : "";
   if (!phone) {
@@ -55,6 +72,15 @@ export function buildCreateStudentPayload(form: CreateStudentForm): Record<strin
 
 export function buildUpdateStudentPayload(form: EditStudentForm): Record<string, unknown> {
   const payload: Record<string, unknown> = { ...form };
+
+  // Left out entirely when the form has no such field (roles that cannot see
+  // the number), so saving never clears a number the editor did not see.
+  if (typeof form.personal_number === "string") {
+    const personalNumber = form.personal_number.trim();
+    payload.personal_number = personalNumber ? personalNumber : null;
+  } else {
+    delete payload.personal_number;
+  }
 
   const phone = typeof form.phone === "string" ? form.phone.trim() : "";
   if (!phone) {

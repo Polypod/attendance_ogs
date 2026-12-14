@@ -1,8 +1,19 @@
 // src/controllers/StudentController.ts - Student business logic
 import { Request, Response } from 'express';
 import { StudentModel } from '../models/Student';
-import { CreateStudentDto } from '../types/interfaces';
+import { CreateStudentDto, UserRoleEnum } from '../types/interfaces';
 import { StudentImportExportService } from '../services/StudentImportExportService';
+
+/**
+ * Personal identity numbers are for the DAK export, which only admins and
+ * editors make. Instructors and staff read the same student lists for rosters
+ * and kiosks, so the number is only selected for these two roles.
+ */
+const canSeePersonalNumber = (req: Request): boolean =>
+  req.user?.role === UserRoleEnum.ADMIN || req.user?.role === UserRoleEnum.EDITOR;
+
+const personalNumberProjection = (req: Request): string =>
+  canSeePersonalNumber(req) ? '+personal_number' : '';
 
 export class StudentController {
   private readonly studentImportExportService = new StudentImportExportService();
@@ -10,7 +21,7 @@ export class StudentController {
   // Get all students
   async getAllStudents(req: Request, res: Response): Promise<void> {
     try {
-      const students = await StudentModel.find({});
+      const students = await StudentModel.find({}).select(personalNumberProjection(req));
       res.status(200).json({ success: true, data: students });
     } catch (error) {
       res.status(500).json({ 
@@ -25,7 +36,9 @@ export class StudentController {
   async getStudentsByCategory(req: Request, res: Response): Promise<void> {
     try {
       const { category } = req.params;
-      const students = await StudentModel.find({ categories: category });
+      const students = await StudentModel.find({ categories: category }).select(
+        personalNumberProjection(req)
+      );
       res.status(200).json({ success: true, data: students });
     } catch (error) {
       res.status(500).json({ 
@@ -39,10 +52,15 @@ export class StudentController {
   // Create a new student
   async createStudent(req: Request, res: Response): Promise<void> {
     try {
-      const studentData: CreateStudentDto = req.body;
+      const studentData: CreateStudentDto = { ...req.body };
+      // A blank personal number means none; it is left out rather than stored empty.
+      if (!studentData.personal_number) {
+        delete studentData.personal_number;
+      }
       const newStudent = new StudentModel(studentData);
       await newStudent.save();
-      
+
+      // Only admins and editors create students, and both may see the number.
       res.status(201).json({ 
         success: true, 
         message: 'Student created successfully',
@@ -83,7 +101,8 @@ export class StudentController {
       
       // Process each field - if null, unset it, otherwise set it
       for (const [key, value] of Object.entries(updateData)) {
-        if (value === null) {
+        // A blank personal number removes it, like null does for other fields.
+        if (value === null || (key === 'personal_number' && value === '')) {
           unsetOps[key] = "";
         } else {
           updateOps.$set[key] = value;
@@ -104,7 +123,7 @@ export class StudentController {
         id, 
         updateOps, 
         { new: true, runValidators: true }
-      );
+      ).select(personalNumberProjection(req));
 
       if (!updatedStudent) {
         res.status(404).json({ 
@@ -132,6 +151,7 @@ export class StudentController {
   async deleteStudent(req: Request, res: Response): Promise<void> {
     try {
       const { id } = req.params;
+      // Returned to the caller, so the personal number stays excluded (select: false).
       const deletedStudent = await StudentModel.findByIdAndDelete(id);
 
       if (!deletedStudent) {

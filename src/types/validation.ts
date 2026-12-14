@@ -17,9 +17,23 @@ import {
   ReportPresetState
 } from './interfaces';
 import { ConfigService } from '../services/ConfigService';
+import { normalizePersonalNumber } from '../utils/personalNumber';
 const daysOfWeek = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
 const userRoles = ['admin', 'editor', 'instructor', 'staff', 'student'] as const;
 const userStatuses = ['active', 'inactive', 'suspended'] as const;
+
+// A personal identity number in any usual written form, stored as twelve digits.
+const personalNumberSchema = Joi.string()
+  .trim()
+  .custom((value: string, helpers) => {
+    const normalized = normalizePersonalNumber(value);
+    if (!normalized) {
+      return helpers.message({
+        custom: 'Personal number must be a valid Swedish personal identity number (YYYYMMDD-NNNN)'
+      });
+    }
+    return normalized;
+  });
 
 // Student validation schemas
 export const createStudentSchema = Joi.object<CreateStudentDto>({
@@ -48,7 +62,9 @@ export const createStudentSchema = Joi.object<CreateStudentDto>({
     name: Joi.string().optional().allow(''),
     phone: Joi.string().optional().allow('')
   }).optional(),
-  active: Joi.boolean().optional()
+  active: Joi.boolean().optional(),
+  // Blank means none; the controller leaves it out rather than storing ''.
+  personal_number: personalNumberSchema.allow('').optional()
 });
 
 export const updateStudentSchema = Joi.object<UpdateStudentDto>({
@@ -74,7 +90,9 @@ export const updateStudentSchema = Joi.object<UpdateStudentDto>({
     name: Joi.string().optional().allow('', null),
     phone: Joi.string().optional().allow('', null)
   }).optional().allow(null),
-  active: Joi.boolean().optional()
+  active: Joi.boolean().optional(),
+  // Blank or null removes the stored number (see StudentController.updateStudent).
+  personal_number: personalNumberSchema.allow('', null).optional()
 }).min(1); // At least one field is required for update
 
 export const studentImportSchema = Joi.object({
@@ -452,3 +470,29 @@ export const updateReportPresetSchema = Joi.object<UpdateReportPresetDto>({
 })
   .or('name', 'shared', 'schemaVersion', 'state')
   .options({ stripUnknown: true });
+
+// DAK (LOK-stöd) club-wide values. Every field is sent on save; blanks are
+// allowed so the card can be saved part-filled, and the export refuses to run
+// until the required ones are set (DakSettingsService reports which).
+export const dakSettingsSchema = Joi.object({
+  municipality_code: Joi.string()
+    .trim()
+    .pattern(/^\d{4}$/)
+    .allow('')
+    .required()
+    .messages({ 'string.pattern.base': 'Kommunkod must be four digits (e.g. 0126)' }),
+  // Accepts NNNNNN-NNNN and stores the ten digits.
+  organisation_number: Joi.string()
+    .trim()
+    .replace(/[\s-]/g, '')
+    .pattern(/^\d{10}$/)
+    .allow('')
+    .required()
+    .messages({ 'string.pattern.base': 'Organisationsnummer must be ten digits (NNNNNN-NNNN)' }),
+  association_id: Joi.string().trim().max(50).allow('').required(),
+  association_name: Joi.string().trim().max(150).allow('').required(),
+  activity: Joi.string().trim().max(150).allow('').required(),
+  venue: Joi.string().trim().max(150).allow('').required(),
+  session_type: Joi.string().valid('Traening', 'Match', 'Moete', 'Oevrigt').required(),
+  team_sport: Joi.boolean().required()
+});

@@ -11,6 +11,7 @@ import { StudentModel } from '../models/Student';
 import { MemberSyncRunModel } from '../models/MemberSyncRun';
 import { ConfigService } from './ConfigService';
 import { StudentCategoryEnum, StudentStatusEnum } from '../types/interfaces';
+import { maskPersonalNumber, normalizePersonalNumber } from '../utils/personalNumber';
 import { MemberSyncConfig } from '../types/config';
 import { logger } from '../utils/logger';
 
@@ -33,6 +34,12 @@ export interface OgsMember {
   active: boolean;
   registrationDate: string | null;
   updatedAt: string | null;
+  /**
+   * Personal identity number as OGS stores it (YYYYMMDD-NNNN), null when the
+   * member has none. Absent from exports made before OGS sent it; the local
+   * value is then left as it is.
+   */
+  personalNumber?: string | null;
 }
 
 export interface OgsMemberExport {
@@ -90,6 +97,8 @@ type StudentFields = {
   belt_level?: string;
   active: boolean;
   status: StudentStatusEnum;
+  /** '' clears the stored number. */
+  personal_number?: string;
 };
 
 export type MemberExportFetcher = () => Promise<OgsMemberExport>;
@@ -231,7 +240,7 @@ export class MemberSyncService {
         { email: { $in: emails } },
         { external_source: EXTERNAL_SOURCE },
       ],
-    });
+    }).select('+personal_number');
 
     const byExternalId = new Map<string, any>();
     const byEmail = new Map<string, any>();
@@ -376,6 +385,11 @@ export class MemberSyncService {
       desired.belt_level = belt.value;
     }
 
+    const personalNumber = this.resolvePersonalNumber(member, warnings);
+    if (personalNumber.apply) {
+      desired.personal_number = personalNumber.value;
+    }
+
     if (!existing) {
       // Inactive members are not provisioned. They have no attendance history
       // here, so creating them would only add noise to class rosters.
@@ -388,11 +402,16 @@ export class MemberSyncService {
       for (const [field, value] of Object.entries(desired)) {
         row.changes[field] = { from: undefined, to: value };
       }
+      this.maskPersonalNumberChange(row.changes);
+
+      const { personal_number: createPersonalNumber, ...createFields } = desired;
 
       if (!dryRun) {
         try {
           await StudentModel.create({
-            ...desired,
+            ...createFields,
+            // A member without a number is created without the field.
+            ...(createPersonalNumber ? { personal_number: createPersonalNumber } : {}),
             external_source: EXTERNAL_SOURCE,
             external_id: member.id,
             last_synced_at: new Date(),
@@ -426,6 +445,7 @@ export class MemberSyncService {
     }
 
     row.changes = changes;
+    this.maskPersonalNumberChange(row.changes);
     // Reported separately from a plain update so the UI can show how many
     // members left the register rather than burying it in the update count.
     row.action = changes.active?.to === false ? 'deactivate' : 'update';
@@ -435,16 +455,21 @@ export class MemberSyncService {
     }
 
     if (!dryRun) {
+      // A number removed in OGS is unset here rather than stored as ''.
+      const { personal_number: updatePersonalNumber, ...updateFields } = desired;
+      const clearsPersonalNumber = updatePersonalNumber === '';
       try {
         await StudentModel.updateOne(
           { _id: existing._id },
           {
             $set: {
-              ...desired,
+              ...updateFields,
+              ...(updatePersonalNumber ? { personal_number: updatePersonalNumber } : {}),
               external_source: EXTERNAL_SOURCE,
               external_id: member.id,
               last_synced_at: new Date(),
             },
+            ...(clearsPersonalNumber ? { $unset: { personal_number: '' } } : {}),
           },
           { runValidators: true }
         );
@@ -579,6 +604,48 @@ export class MemberSyncService {
     }
 
     return { apply: true, value: mapped ?? '' };
+  }
+
+  /**
+   * Read the personal identity number from the export.
+   *
+   * An export without the field (an older OGS) leaves the local value alone.
+   * A number that is not a complete, valid personal identity number, such as
+   * one ending in XXXX, is not stored either: the DAK export needs all twelve
+   * digits, and the warning gets it corrected in the member register.
+   */
+  private resolvePersonalNumber(
+    member: OgsMember,
+    warnings: string[]
+  ): { apply: boolean; value: string } {
+    if (member.personalNumber === undefined) {
+      return { apply: false, value: '' };
+    }
+
+    const raw = normalizeText(member.personalNumber);
+    if (!raw) {
+      return { apply: true, value: '' };
+    }
+
+    const normalized = normalizePersonalNumber(raw);
+    if (!normalized) {
+      warnings.push(
+        'Personal number in the member register is not a complete, valid personal identity number'
+      );
+      return { apply: false, value: '' };
+    }
+
+    return { apply: true, value: normalized };
+  }
+
+  /** Sync results are shown in the UI and logged, so they never carry a whole number. */
+  private maskPersonalNumberChange(changes: MemberSyncRow['changes']): void {
+    const change = changes.personal_number;
+    if (!change) return;
+    changes.personal_number = {
+      from: change.from ? maskPersonalNumber(String(change.from)) : change.from,
+      to: change.to ? maskPersonalNumber(String(change.to)) : change.to,
+    };
   }
 
   private diff(existing: any, desired: StudentFields): MemberSyncRow['changes'] {

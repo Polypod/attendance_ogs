@@ -69,6 +69,34 @@ in code, so categories and belt levels can be adjusted without a release.
 - `deactivate_missing` deactivates students whose member disappeared from the
   export entirely.
 
+#### Personal identity numbers and the DAK export
+
+The DAK file for LOK-stöd (Digitalt Aktivitetskort, Sveriges Föreningssystem,
+version 2.2) needs every participant's personal identity number. Students
+therefore have `personal_number`, stored as twelve digits (`YYYYMMDDNNNN`).
+
+- The member export sends it as `personalNumber` (`YYYYMMDD-NNNN`, or `null`
+  for none). The sync stores it, removes it when OGS sends `null`, and leaves
+  it alone when the field is missing (an OGS from before the field existed). A
+  number that is not a complete, valid personal identity number (such as one
+  ending in `XXXX`) is not stored: the row gets a warning and the old value
+  stays. Sync previews and run logs show it masked (`YYYYMMDD-****`).
+- Only admins and editors see it: the field has `select: false` on the
+  Student model, so every response that embeds a student leaves it out, and
+  `GET /api/students` adds it for those two roles only. Instructors, staff
+  and kiosks never receive it.
+- Admins and editors can set it on the Students page, in any usual written
+  form (with or without century, hyphen or `+`); it is checked (date and check
+  digit) and stored as twelve digits. The student CSV export has a
+  `personal_number` column. On import, a blank cell, or a file exported before
+  the column existed, keeps the stored number.
+- Values that are the same for every activity in the file (municipality code,
+  organisation number, association id and name, activity, venue, session type
+  and Lagidrott) are set by an admin in the "DAK-export (LOK-stöd)" card on the
+  Settings page (`GET`/`PUT /api/dak-settings`; editors can read them). They
+  are kept in one `daksettings` document. The association id is how the grant
+  system recognizes the club, so it should not change after the first export.
+
 #### Belt colors in OGS
 
 Since OGS pull request 75 (`docs/BELT_GRADES_PLAN.md` and "Belt Grades" in the

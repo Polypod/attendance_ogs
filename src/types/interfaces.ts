@@ -105,6 +105,8 @@ export interface Student {
   external_source?: 'payload';
   external_id?: string;
   last_synced_at?: Date;
+  /** Twelve digits (YYYYMMDDNNNN); only returned to admins and editors. */
+  personal_number?: string;
   created_at?: Date;
   updated_at?: Date;
 }
@@ -177,6 +179,7 @@ export interface CreateStudentDto {
   phone: string;
   emergency_contact: EmergencyContact;
   active?: boolean;
+  personal_number?: string;
 }
 
 export interface UpdateStudentDto extends Partial<Omit<CreateStudentDto, 'email' | 'emergency_contact'>> {
