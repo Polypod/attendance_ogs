@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { createApiClient } from "@/lib/api";
 import { useConfig } from "@/hooks/useConfig";
+import { useAuth } from "@/hooks/useAuth";
 import {
   Table,
   TableBody,
@@ -33,6 +34,7 @@ import {
   computeAttendanceStats,
   filterStudentsByActive,
   filterStudentsByCategories,
+  formatPersonalNumber,
 } from "@/app/dashboard/students/studentHelpers";
 
 type AttendanceRecord = {
@@ -62,13 +64,20 @@ type Student = {
     phone?: string;
   };
   active?: boolean;
+  /** Twelve digits; only sent to admins and editors. */
+  personal_number?: string;
+  /** Set for students synced from the member register (OGS). */
+  external_id?: string;
 };
 
-type StudentSortField = "name" | "categories" | "belt_level" | "email" | "phone";
+type StudentSortField = "name" | "categories" | "belt_level" | "email" | "phone" | "personal_number";
 type SortDirection = "asc" | "desc";
 
 export default function StudentsPage() {
   const { data: session, status } = useSession();
+  const { isAdmin, isEditor } = useAuth();
+  // The backend only sends personal numbers to these two roles.
+  const canSeePersonalNumber = isAdmin || isEditor;
   const [students, setStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -104,6 +113,7 @@ export default function StudentsPage() {
       phone: "",
     },
     active: true,
+    personal_number: "",
   });
 
   // Form state for edit student (email cannot be changed after creation)
@@ -117,6 +127,7 @@ export default function StudentsPage() {
       phone: "",
     },
     active: true,
+    personal_number: "",
   });
 
   // Fetch students
@@ -180,7 +191,9 @@ export default function StudentsPage() {
     setError(null);
     try {
       const api = createApiClient((session as any)?.accessToken);
-      const payload = buildCreateStudentPayload(createForm);
+      const payload = buildCreateStudentPayload(
+        canSeePersonalNumber ? createForm : { ...createForm, personal_number: undefined }
+      );
       const data = await api.post("/api/students", payload);
       setStudents((prev) => [...prev, data.data]);
       setCreateDialogOpen(false);
@@ -195,6 +208,7 @@ export default function StudentsPage() {
           phone: "",
         },
         active: true,
+        personal_number: "",
       });
     } catch (e: unknown) {
       if (e instanceof Error) setError(e.message);
@@ -209,7 +223,9 @@ export default function StudentsPage() {
     setError(null);
     try {
       const api = createApiClient((session as any)?.accessToken);
-      const payload = buildUpdateStudentPayload(editForm);
+      const payload = buildUpdateStudentPayload(
+        canSeePersonalNumber ? editForm : { ...editForm, personal_number: undefined }
+      );
       const data = await api.put(`/api/students/${selectedStudent._id}`, payload);
       setStudents((prev) =>
         prev.map((s) => (s._id === selectedStudent._id ? data.data : s))
@@ -251,6 +267,7 @@ export default function StudentsPage() {
         phone: student.emergency_contact?.phone || "",
       },
       active: student.active !== undefined ? student.active : true,
+      personal_number: formatPersonalNumber(student.personal_number),
     });
     setEditDialogOpen(true);
   }
@@ -283,6 +300,8 @@ export default function StudentsPage() {
         return student.email ?? "";
       case "phone":
         return student.phone ?? "";
+      case "personal_number":
+        return student.personal_number ?? "";
       default:
         return "";
     }
@@ -459,6 +478,28 @@ export default function StudentsPage() {
                     placeholder="Optional"
                   />
                 </div>
+
+                {canSeePersonalNumber && (
+                  <div>
+                    <label htmlFor="create-personal-number" className="block text-sm font-medium mb-1">
+                      Personnummer
+                    </label>
+                    <Input
+                      id="create-personal-number"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      maxLength={13}
+                      value={createForm.personal_number}
+                      onChange={(e) =>
+                        setCreateForm({ ...createForm, personal_number: e.target.value })
+                      }
+                      placeholder="YYYYMMDD-NNNN (optional)"
+                    />
+                    <p className="text-sm text-gray-500 mt-1">
+                      Needed for the DAK export (LOK-stöd). Only admins and editors see it.
+                    </p>
+                  </div>
+                )}
 
                 <div className="border-t pt-4 mt-4">
                   <h3 className="text-sm font-semibold mb-3">Emergency Contact (Optional)</h3>
@@ -673,6 +714,20 @@ export default function StudentsPage() {
                       {renderSortIcon("email")}
                     </Button>
                   </TableHead>
+                  {canSeePersonalNumber && (
+                    <TableHead>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="-ml-3 h-auto px-3 py-1 font-semibold"
+                        onClick={() => handleSort("personal_number")}
+                      >
+                        Personnummer
+                        {renderSortIcon("personal_number")}
+                      </Button>
+                    </TableHead>
+                  )}
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -692,6 +747,17 @@ export default function StudentsPage() {
                     {config?.beltLevels.find(b => b.value === student.belt_level)?.label || student.belt_level}
                   </TableCell>
                   <TableCell>{student.email || "N/A"}</TableCell>
+                  {canSeePersonalNumber && (
+                    <TableCell className="whitespace-nowrap tabular-nums">
+                      {student.personal_number ? (
+                        formatPersonalNumber(student.personal_number)
+                      ) : (
+                        <span className="text-muted-foreground" title="No personal number: the student cannot be included in a DAK export">
+                          Saknas
+                        </span>
+                      )}
+                    </TableCell>
+                  )}
                   <TableCell className="text-right space-x-2">
                     <Button
                       variant="outline"
@@ -833,6 +899,30 @@ export default function StudentsPage() {
                   placeholder="Optional - clear to remove"
                 />
               </div>
+
+              {canSeePersonalNumber && (
+                <div>
+                  <label htmlFor="edit-personal-number" className="block text-sm font-medium mb-1">
+                    Personnummer
+                  </label>
+                  <Input
+                    id="edit-personal-number"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    maxLength={13}
+                    value={editForm.personal_number || ""}
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, personal_number: e.target.value })
+                    }
+                    placeholder="YYYYMMDD-NNNN - clear to remove"
+                  />
+                  <p className="text-sm text-gray-500 mt-1">
+                    {selectedStudent?.external_id
+                      ? "Synced from OGS: the next member sync replaces it with the number in the member register."
+                      : "Needed for the DAK export (LOK-stöd). Only admins and editors see it."}
+                  </p>
+                </div>
+              )}
 
               <div className="border-t pt-4 mt-4">
                 <h3 className="text-sm font-semibold mb-3">Emergency Contact (Optional)</h3>

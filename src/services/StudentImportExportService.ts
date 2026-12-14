@@ -2,8 +2,11 @@ import { StudentModel } from '../models/Student';
 import { ConfigService } from './ConfigService';
 import { detectCsvDelimiter, encodeCsvRow, parseCsv, restoreSanitizedCsvFormula } from '../utils/csv';
 import { CreateStudentDto, StudentCategoryEnum, StudentStatusEnum, UpdateStudentDto } from '../types/interfaces';
+import { formatPersonalNumber, normalizePersonalNumber } from '../utils/personalNumber';
 
-const STUDENT_EXPORT_HEADERS = [
+// Files exported before personal numbers existed have these columns only; they
+// can still be imported and leave stored personal numbers as they are.
+const LEGACY_STUDENT_EXPORT_HEADERS = [
   'name',
   'email',
   'categories',
@@ -15,7 +18,12 @@ const STUDENT_EXPORT_HEADERS = [
   'status',
 ] as const;
 
+const STUDENT_EXPORT_HEADERS = [...LEGACY_STUDENT_EXPORT_HEADERS, 'personal_number'] as const;
+
 type StudentExportHeader = (typeof STUDENT_EXPORT_HEADERS)[number];
+
+const headersMatch = (row: string[], headers: readonly string[]): boolean =>
+  row.length === headers.length && headers.every((header, index) => row[index] === header);
 
 type NormalizedStudentImport = CreateStudentDto & {
   active: boolean;
@@ -29,6 +37,8 @@ export interface StudentImportDisplayData {
   belt_level?: string;
   active?: boolean | null;
   status?: string;
+  /** Whether the row carries a personal number; the number itself is never echoed back. */
+  has_personal_number?: boolean;
 }
 
 export type StudentImportAction = 'create' | 'update' | 'skip';
@@ -105,7 +115,10 @@ const buildRowRecord = (headers: readonly StudentExportHeader[], values: string[
 
 export class StudentImportExportService {
   async exportStudentsCsv(): Promise<string> {
-    const students = await StudentModel.find({}).sort({ email: 1 }).lean();
+    const students = await StudentModel.find({})
+      .select('+personal_number')
+      .sort({ email: 1 })
+      .lean();
     const rows = students.map((student) => {
       return encodeCsvRow([
         student.name,
@@ -117,6 +130,7 @@ export class StudentImportExportService {
         student.emergency_contact?.phone,
         student.active ?? true,
         student.status ?? StudentStatusEnum.ACTIVE,
+        formatPersonalNumber(student.personal_number),
       ]);
     });
 
@@ -156,7 +170,7 @@ export class StudentImportExportService {
       }
 
       const existingStudent = await StudentModel.findOne({ email: row.normalizedStudent.email });
-      const updateData: UpdateStudentDto & { status: StudentStatusEnum } = {
+      const updateData: UpdateStudentDto & { status: StudentStatusEnum; personal_number?: string } = {
         name: row.normalizedStudent.name,
         categories: row.normalizedStudent.categories,
         belt_level: row.normalizedStudent.belt_level,
@@ -165,6 +179,11 @@ export class StudentImportExportService {
         active: row.normalizedStudent.active,
         status: row.normalizedStudent.status,
       };
+      // A blank cell (or a file without the column) keeps the stored number, so
+      // a file exported before the number was added cannot wipe it.
+      if (row.normalizedStudent.personal_number) {
+        updateData.personal_number = row.normalizedStudent.personal_number;
+      }
 
       if (row.action === 'update') {
         if (!existingStudent) {
@@ -210,8 +229,8 @@ export class StudentImportExportService {
     const [headerRow, ...dataRows] = parsedRows;
     const normalizedHeaderRow = headerRow.map((value) => normalizeValue(value));
     const hasExpectedHeaders =
-      normalizedHeaderRow.length === STUDENT_EXPORT_HEADERS.length &&
-      STUDENT_EXPORT_HEADERS.every((header, index) => normalizedHeaderRow[index] === header);
+      headersMatch(normalizedHeaderRow, STUDENT_EXPORT_HEADERS) ||
+      headersMatch(normalizedHeaderRow, LEGACY_STUDENT_EXPORT_HEADERS);
 
     if (!hasExpectedHeaders) {
       throw new Error(`Invalid student import headers. Expected: ${STUDENT_EXPORT_HEADERS.join(',')}`);
@@ -237,6 +256,8 @@ export class StudentImportExportService {
       const emergencyContactName = normalizeValue(row.emergency_contact_name);
       const emergencyContactPhone = normalizeValue(row.emergency_contact_phone);
       const active = parseBoolean(row.active);
+      const rawPersonalNumber = normalizeValue(row.personal_number);
+      const personalNumber = rawPersonalNumber ? normalizePersonalNumber(rawPersonalNumber) : '';
 
       if (!name) {
         errors.push('Name is required');
@@ -274,6 +295,11 @@ export class StudentImportExportService {
         errors.push(`Invalid active flag: ${row.active}`);
       }
 
+      if (personalNumber === null) {
+        // The value is not repeated in the message: it is a personal identity number.
+        errors.push('Invalid personal number (expected YYYYMMDD-NNNN)');
+      }
+
       const normalizedStatus = parseStatus(row.status, active ?? true);
       if (normalizedStatus === null) {
         errors.push(`Invalid status: ${row.status}`);
@@ -287,6 +313,7 @@ export class StudentImportExportService {
         belt_level: beltLevel || undefined,
         active,
         status: normalizeValue(row.status) || undefined,
+        has_personal_number: Boolean(personalNumber),
       };
 
       const normalizedStudent = errors.length === 0 ? {
@@ -301,6 +328,7 @@ export class StudentImportExportService {
         },
         active: active ?? true,
         status: normalizedStatus ?? StudentStatusEnum.ACTIVE,
+        ...(personalNumber ? { personal_number: personalNumber } : {}),
       } : undefined;
 
       return {

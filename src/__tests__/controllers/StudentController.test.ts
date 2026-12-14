@@ -47,6 +47,9 @@ describe('StudentController', () => {
     setHeader: jest.fn(),
   };
 
+  // Mongoose queries are chained with .select() before they resolve.
+  const queryResolving = (value: unknown) => ({ select: jest.fn().mockResolvedValue(value) });
+
   beforeEach(() => {
     jest.clearAllMocks();
   });
@@ -128,7 +131,7 @@ describe('StudentController', () => {
   });
 
   it('updateStudent: builds $set and $unset from null fields', async () => {
-    (StudentModel.findByIdAndUpdate as jest.Mock).mockResolvedValue({ _id: 's1' });
+    (StudentModel.findByIdAndUpdate as jest.Mock).mockReturnValue(queryResolving({ _id: 's1' }));
 
     const req: any = {
       params: { id: 's1' },
@@ -156,7 +159,7 @@ describe('StudentController', () => {
   });
 
   it('updateStudent: removes empty $set when all fields are null', async () => {
-    (StudentModel.findByIdAndUpdate as jest.Mock).mockResolvedValue({ _id: 's1' });
+    (StudentModel.findByIdAndUpdate as jest.Mock).mockReturnValue(queryResolving({ _id: 's1' }));
 
     const req: any = {
       params: { id: 's1' },
@@ -181,5 +184,70 @@ describe('StudentController', () => {
 
     expect(res.status).toHaveBeenCalledWith(404);
     expect(res.json).toHaveBeenCalledWith({ success: false, message: 'Student not found' });
+  });
+
+  it('getAllStudents: selects the personal number for admins and editors', async () => {
+    for (const role of ['admin', 'editor']) {
+      const query = queryResolving([]);
+      (StudentModel.find as jest.Mock).mockReturnValue(query);
+
+      await controller.getAllStudents({ user: { role } } as any, res);
+
+      expect(query.select).toHaveBeenCalledWith('+personal_number');
+    }
+  });
+
+  it('getAllStudents: leaves the personal number out for instructors and staff', async () => {
+    for (const role of ['instructor', 'staff']) {
+      const query = queryResolving([]);
+      (StudentModel.find as jest.Mock).mockReturnValue(query);
+
+      await controller.getAllStudents({ user: { role } } as any, res);
+
+      expect(query.select).toHaveBeenCalledWith('');
+    }
+  });
+
+  it('getStudentsByCategory: leaves the personal number out for instructors', async () => {
+    const query = queryResolving([]);
+    (StudentModel.find as jest.Mock).mockReturnValue(query);
+
+    await controller.getStudentsByCategory(
+      { user: { role: 'instructor' }, params: { category: 'barn' } } as any,
+      res
+    );
+
+    expect(StudentModel.find).toHaveBeenCalledWith({ categories: 'barn' });
+    expect(query.select).toHaveBeenCalledWith('');
+  });
+
+  it('createStudent: leaves out a blank personal number', async () => {
+    const StudentModelMock = StudentModel as unknown as jest.Mock & { __save: jest.Mock };
+    StudentModelMock.__save.mockResolvedValue(undefined);
+
+    await controller.createStudent(
+      { user: { role: 'admin' }, body: { name: 'A', email: 'a@b.com', personal_number: '' } } as any,
+      res
+    );
+
+    expect(StudentModelMock).toHaveBeenCalledWith({ name: 'A', email: 'a@b.com' });
+    expect(res.status).toHaveBeenCalledWith(201);
+  });
+
+  it('updateStudent: a blank personal number removes it', async () => {
+    const query = queryResolving({ _id: 's1' });
+    (StudentModel.findByIdAndUpdate as jest.Mock).mockReturnValue(query);
+
+    await controller.updateStudent(
+      { user: { role: 'editor' }, params: { id: 's1' }, body: { name: 'A', personal_number: '' } } as any,
+      res
+    );
+
+    expect(StudentModel.findByIdAndUpdate).toHaveBeenCalledWith(
+      's1',
+      { $set: { name: 'A' }, $unset: { personal_number: '' } },
+      { new: true, runValidators: true }
+    );
+    expect(query.select).toHaveBeenCalledWith('+personal_number');
   });
 });

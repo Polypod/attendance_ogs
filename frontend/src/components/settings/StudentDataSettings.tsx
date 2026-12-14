@@ -27,6 +27,7 @@ type ImportRow = {
     belt_level?: string;
     active?: boolean | null;
     status?: string;
+    has_personal_number?: boolean;
   };
   normalizedStudent?: {
     name: string;
@@ -98,6 +99,7 @@ const TEMPLATE_HEADERS = [
   "emergency_contact_phone",
   "active",
   "status",
+  "personal_number",
 ];
 
 const TEMPLATE_EXAMPLE_ROW = [
@@ -110,6 +112,8 @@ const TEMPLATE_EXAMPLE_ROW = [
   "070-654321",
   "true",
   "active",
+  // Left blank in the template: YYYYMMDD-NNNN, needed for the DAK export.
+  "",
 ];
 
 function getErrorMessage(error: unknown): string {
@@ -373,7 +377,7 @@ export default function StudentDataSettings() {
         </CardHeader>
         <CardContent className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <p className="text-sm text-muted-foreground">
-            The export includes name, email, categories, belt level, phone, emergency contact, active flag, and status.
+            The export includes name, email, categories, belt level, phone, emergency contact, active flag, status, and personal number (personnummer, YYYYMMDD-NNNN).
           </p>
           <div className="flex flex-col gap-3 sm:flex-row">
             <Button variant="outline" onClick={handleTemplateDownload} disabled={busyAction !== null}>
@@ -390,7 +394,7 @@ export default function StudentDataSettings() {
         <CardHeader>
           <CardTitle>Import students</CardTitle>
           <CardDescription>
-            Upload a CSV export, inspect the preview result, and apply it only after the rows validate cleanly. Both comma and semicolon separators are accepted.
+            Upload a CSV export, inspect the preview result, and apply it only after the rows validate cleanly. Both comma and semicolon separators are accepted. A blank personal number, or a file exported before the column existed, keeps the number already stored.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

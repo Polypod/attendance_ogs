@@ -1,5 +1,6 @@
 "use client";
 
+import DakSettings from "@/components/settings/DakSettings";
 import KioskSettings from "@/components/settings/KioskSettings";
 import MemberSyncSettings from "@/components/settings/MemberSyncSettings";
 import StudentDataSettings from "@/components/settings/StudentDataSettings";
@@ -34,12 +35,13 @@ export default function SettingsPage() {
       <div>
         <h1 className="text-2xl font-bold">Settings</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Manage administrative configuration, member register sync, student data exchange, and kiosk access settings.
+          Manage administrative configuration, member register sync, student data exchange, DAK export (LOK-stöd), and kiosk access settings.
         </p>
       </div>
 
       <MemberSyncSettings />
       <StudentDataSettings />
+      <DakSettings />
       <KioskSettings />
     </div>
   );

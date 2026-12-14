@@ -2,6 +2,7 @@
 import { Schema, model, Document, Types } from 'mongoose';
 import { Student, StudentStatusEnum } from '../types/interfaces';
 import { ConfigService } from '../services/ConfigService';
+import { STORED_PERSONAL_NUMBER } from '../utils/personalNumber';
 
 interface IStudentDocument extends Omit<Student, '_id'>, Document {
   _id: Types.ObjectId;
@@ -119,6 +120,16 @@ const studentSchema = new Schema<IStudentDocument>({
   external_id: {
     type: String,
     required: false
+  },
+  // Personal identity number as twelve digits (YYYYMMDDNNNN), needed for the
+  // DAK export (LOK-stöd). Left out of every query unless asked for with
+  // .select('+personal_number'), so attendance, kiosk and schedule responses
+  // that embed a student never carry it.
+  personal_number: {
+    type: String,
+    required: false,
+    select: false,
+    match: [STORED_PERSONAL_NUMBER, 'Personal number must be twelve digits (YYYYMMDDNNNN)']
   },
   last_synced_at: {
     type: Date,

@@ -25,7 +25,7 @@ describe('StudentImportExportService', () => {
     const [header, dataRow] = csv.trim().split('\n');
 
     expect(header).toBe(
-      'name,email,categories,belt_level,phone,emergency_contact_name,emergency_contact_phone,active,status'
+      'name,email,categories,belt_level,phone,emergency_contact_name,emergency_contact_phone,active,status,personal_number'
     );
     expect(dataRow).toContain("'=Dangerous Name");
     expect(dataRow).toContain('barn|vuxen');
@@ -262,5 +262,89 @@ describe('StudentImportExportService', () => {
         name: 'Brand New Student',
       })
     );
+  });
+
+  describe('personal numbers', () => {
+    const HEADER =
+      'name,email,categories,belt_level,phone,emergency_contact_name,emergency_contact_phone,active,status,personal_number';
+
+    it('exports the personal number as YYYYMMDD-NNNN', async () => {
+      await StudentModel.create({
+        name: 'Tolvan Tolvansson',
+        email: 'tolvan@example.com',
+        categories: ['vuxen'],
+        personal_number: '191212121212',
+      });
+
+      const csv = await service.exportStudentsCsv();
+      const [, dataRow] = csv.trim().split('\n');
+
+      expect(dataRow.endsWith(',19121212-1212')).toBe(true);
+    });
+
+    it('imports a personal number in any usual form and stores twelve digits', async () => {
+      const csv = [
+        HEADER,
+        'Tolvan Tolvansson,tolvan@example.com,vuxen,,,,,true,active,121212+1212',
+      ].join('\n');
+
+      const result = await service.applyImport(csv);
+
+      expect(result.summary.created).toBe(1);
+      const student = await StudentModel.findOne({ email: 'tolvan@example.com' })
+        .select('+personal_number')
+        .lean();
+      expect(student?.personal_number).toBe('191212121212');
+      expect(result.rows[0].displayStudent.has_personal_number).toBe(true);
+    });
+
+    it('rejects an invalid personal number without repeating it in the error', async () => {
+      const csv = [HEADER, 'Wrong Number,wrong@example.com,vuxen,,,,,true,active,19121212-1213'].join(
+        '\n'
+      );
+
+      const preview = await service.previewImport(csv);
+
+      expect(preview.rows[0].valid).toBe(false);
+      expect(preview.rows[0].errors).toEqual(['Invalid personal number (expected YYYYMMDD-NNNN)']);
+    });
+
+    it('keeps a stored number when the cell is blank or the file has no such column', async () => {
+      await StudentModel.create({
+        name: 'Tolvan Tolvansson',
+        email: 'tolvan@example.com',
+        categories: ['vuxen'],
+        personal_number: '191212121212',
+      });
+
+      await service.applyImport(
+        [HEADER, 'Tolvan Updated,tolvan@example.com,vuxen,,,,,true,active,'].join('\n')
+      );
+      await service.applyImport(
+        [
+          'name,email,categories,belt_level,phone,emergency_contact_name,emergency_contact_phone,active,status',
+          'Tolvan Legacy,tolvan@example.com,vuxen,,,,,true,active',
+        ].join('\n')
+      );
+
+      const student = await StudentModel.findOne({ email: 'tolvan@example.com' })
+        .select('+personal_number')
+        .lean();
+      expect(student?.name).toBe('Tolvan Legacy');
+      expect(student?.personal_number).toBe('191212121212');
+    });
+
+    it('never returns the number from a query that does not ask for it', async () => {
+      await StudentModel.create({
+        name: 'Tolvan Tolvansson',
+        email: 'tolvan@example.com',
+        categories: ['vuxen'],
+        personal_number: '191212121212',
+      });
+
+      const student = await StudentModel.findOne({ email: 'tolvan@example.com' }).lean();
+
+      expect(student).not.toHaveProperty('personal_number');
+    });
   });
 });

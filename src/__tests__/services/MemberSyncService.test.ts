@@ -357,4 +357,92 @@ describe('MemberSyncService', () => {
     expect(result.summary.skipped).toBe(2);
     await expect(StudentModel.countDocuments({})).resolves.toBe(0);
   });
+
+  describe('personal numbers', () => {
+    const storedNumber = async (): Promise<string | undefined> => {
+      const student = await StudentModel.findOne({ external_id: 'ogs-1' })
+        .select('+personal_number')
+        .lean();
+      return student?.personal_number;
+    };
+
+    const createSynced = (personal_number?: string) =>
+      StudentModel.create({
+        name: 'Anna Andersson',
+        email: 'anna@example.com',
+        categories: ['barn'],
+        phone: '070-111 22 33',
+        belt_level: '',
+        external_source: 'payload',
+        external_id: 'ogs-1',
+        active: true,
+        status: StudentStatusEnum.ACTIVE,
+        ...(personal_number ? { personal_number } : {}),
+      });
+
+    it('stores the number from the register as twelve digits on create', async () => {
+      await serviceFor(buildMember({ personalNumber: '19121212-1212' })).apply();
+
+      await expect(storedNumber()).resolves.toBe('191212121212');
+    });
+
+    it('masks the number in the reported changes', async () => {
+      const result = await serviceFor(buildMember({ personalNumber: '19121212-1212' })).preview();
+
+      expect(rowFor(result, 'anna@example.com').changes.personal_number).toEqual({
+        from: undefined,
+        to: '19121212-****',
+      });
+      expect(JSON.stringify(result)).not.toContain('1212121212');
+    });
+
+    it('updates a changed number and reports it masked', async () => {
+      await createSynced('191212121212');
+
+      const result = await serviceFor(buildMember({ personalNumber: '19121272-1219' })).apply();
+
+      expect(rowFor(result, 'anna@example.com').changes.personal_number).toEqual({
+        from: '19121212-****',
+        to: '19121272-****',
+      });
+      await expect(storedNumber()).resolves.toBe('191212721219');
+    });
+
+    it('removes the number when the register no longer has one', async () => {
+      await createSynced('191212121212');
+
+      await serviceFor(buildMember({ personalNumber: null })).apply();
+
+      await expect(storedNumber()).resolves.toBeUndefined();
+    });
+
+    it('leaves the number alone when the export does not carry the field', async () => {
+      await createSynced('191212121212');
+
+      const result = await serviceFor(buildMember()).apply();
+
+      expect(rowFor(result, 'anna@example.com').action).toBe('unchanged');
+      await expect(storedNumber()).resolves.toBe('191212121212');
+    });
+
+    it('keeps the stored number and warns when the register holds an incomplete one', async () => {
+      await createSynced('191212121212');
+
+      const result = await serviceFor(buildMember({ personalNumber: '19121212-XXXX' })).apply();
+
+      expect(rowFor(result, 'anna@example.com').warnings).toContain(
+        'Personal number in the member register is not a complete, valid personal identity number'
+      );
+      await expect(storedNumber()).resolves.toBe('191212121212');
+    });
+
+    it('is idempotent once the number is stored', async () => {
+      await serviceFor(buildMember({ personalNumber: '19121212-1212' })).apply();
+
+      const second = await serviceFor(buildMember({ personalNumber: '19121212-1212' })).apply();
+
+      expect(rowFor(second, 'anna@example.com').action).toBe('unchanged');
+    });
+  });
 });
+

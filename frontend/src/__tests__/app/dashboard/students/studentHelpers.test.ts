@@ -3,6 +3,7 @@ import {
   buildUpdateStudentPayload,
   computeAttendanceStats,
   filterStudentsByActive,
+  formatPersonalNumber,
 } from "@/app/dashboard/students/studentHelpers";
 
 describe("studentHelpers", () => {
@@ -139,4 +140,40 @@ describe("studentHelpers", () => {
       });
     });
   });
+
+  describe("personal numbers", () => {
+    const base = {
+      name: "Tolvan",
+      categories: ["vuxen"],
+      belt_level: "",
+      active: true,
+    };
+
+    it("formats twelve digits as YYYYMMDD-NNNN", () => {
+      expect(formatPersonalNumber("191212121212")).toBe("19121212-1212");
+      expect(formatPersonalNumber(undefined)).toBe("");
+      expect(formatPersonalNumber("19121212-1212")).toBe("19121212-1212");
+    });
+
+    it("sends a trimmed number on create and leaves out a blank one", () => {
+      expect(
+        buildCreateStudentPayload({ ...base, email: "t@example.com", personal_number: " 19121212-1212 " })
+          .personal_number
+      ).toBe("19121212-1212");
+      expect(
+        buildCreateStudentPayload({ ...base, email: "t@example.com", personal_number: "  " })
+      ).not.toHaveProperty("personal_number");
+    });
+
+    it("clears the number on update when the field is emptied", () => {
+      expect(buildUpdateStudentPayload({ ...base, personal_number: "" }).personal_number).toBeNull();
+    });
+
+    it("never touches the number on update when the form has no such field", () => {
+      expect(buildUpdateStudentPayload({ ...base, personal_number: undefined })).not.toHaveProperty(
+        "personal_number"
+      );
+    });
+  });
 });
+
