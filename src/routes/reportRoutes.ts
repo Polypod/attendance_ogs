@@ -5,10 +5,12 @@ import { UserRoleEnum } from '@/types/interfaces';
 import {
   aggregatedAttendanceReportExportCsvSchema,
   aggregatedAttendanceReportQuerySchema,
+  dakExportQuerySchema,
   rawAttendanceReportExportCsvSchema,
   rawAttendanceReportQuerySchema
 } from '@/types/validation';
 import { reportController } from '@/controllers/ReportController';
+import { dakExportController } from '@/controllers/DakExportController';
 
 const router = Router();
 
@@ -38,6 +40,21 @@ router.post(
   authorize(UserRoleEnum.ADMIN, UserRoleEnum.EDITOR, UserRoleEnum.INSTRUCTOR),
   validateRequest(aggregatedAttendanceReportExportCsvSchema),
   reportController.getAggregatedAttendanceReportExportCsv
+);
+
+// DAK (LOK-stöd): the file holds personal identity numbers, so admins and editors only.
+router.post(
+  '/attendance/dak/preview',
+  authorize(UserRoleEnum.ADMIN, UserRoleEnum.EDITOR),
+  validateRequest(dakExportQuerySchema),
+  dakExportController.preview
+);
+
+router.post(
+  '/attendance/export/dak',
+  authorize(UserRoleEnum.ADMIN, UserRoleEnum.EDITOR),
+  validateRequest(dakExportQuerySchema),
+  dakExportController.exportXml
 );
 
 export { router as reportRoutes };

@@ -496,3 +496,10 @@ export const dakSettingsSchema = Joi.object({
   session_type: Joi.string().valid('Traening', 'Match', 'Moete', 'Oevrigt').required(),
   team_sport: Joi.boolean().required()
 });
+
+// DAK export (LOK-stöd): a period and, optionally, the classes to include.
+export const dakExportQuerySchema = Joi.object({
+  from: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required(),
+  to: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).required(),
+  classIds: Joi.array().items(Joi.string().hex().length(24)).min(1).optional()
+}).options({ stripUnknown: true });

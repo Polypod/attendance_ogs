@@ -96,6 +96,30 @@ therefore have `personal_number`, stored as twelve digits (`YYYYMMDDNNNN`).
   Settings page (`GET`/`PUT /api/dak-settings`; editors can read them). They
   are kept in one `daksettings` document. The association id is how the grant
   system recognizes the club, so it should not change after the first export.
+- Admins and editors create the file under "DAK-export (LOK-stöd)" on the
+  Reports page, for the chosen period (at most 366 days) and, optionally, the
+  chosen classes; the other report filters do not apply. "Förhandsgranska"
+  (`POST /api/reports/attendance/dak/preview`) shows the number of
+  sammankomster, deltagartillfällen and ledartillfällen, the confirmation the
+  DAK format asks for, and what is left out. "Ladda ner DAK-fil"
+  (`POST /api/reports/attendance/export/dak`) downloads the XML and is refused
+  while the settings lack municipality code, association id, activity or venue.
+  Only counts are logged, never the file.
+- Each class is one närvarokort. Its number is given out at the first export
+  that includes the class and kept in `dakcardnumbers`, since the grant system
+  matches cards on it. Each held session (schedule and date) with recorded
+  attendance is one sammankomst, with the code `<scheduleId>-<YYYYMMDD>`, so a
+  new export of the same period replaces the sessions (`Metod` `Add`) instead of
+  adding them twice. Present and late count as present; absent and excused are
+  written as not present. Cancelled or deleted sessions are left out.
+- Students without a personal identity number are left out of the file and
+  listed in the preview; a session left without participants is left out.
+- Leaders are the session's instructor (the session's own instructor, else the
+  class's), split on `,`, `/`, `&`, `+`, `;` and "och". A name is written as a
+  leader only when exactly one student has that name and that student has a
+  personal identity number; otherwise the preview says why. Instructors who
+  should be reported as leaders therefore need a student record with their
+  personal identity number.
 
 #### Belt colors in OGS
 

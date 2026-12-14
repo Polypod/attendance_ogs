@@ -62,6 +62,7 @@ import { ReportActionsRow } from "./ReportActionsRow";
 import { buildAttendanceExportPayload, buildAttendanceReportRequestBody } from "./payloadBuilders";
 import { buildReportPresetState } from "./presetStateBuilders";
 import { submitHiddenPayloadForm } from "./submitHiddenPayloadForm";
+import { DakExportPanel } from "./DakExportPanel";
 import { useReportStudents } from "./useReportStudents";
 import { useReportSchedules } from "./useReportSchedules";
 import { useReportPresets } from "./useReportPresets";
@@ -714,6 +715,8 @@ export default function ReportsPage() {
                 onExportCsv={handleExportCsv}
                 exportDisabled={loading || visibleColumns.length === 0}
               />
+
+              {canManageSharedPresets && <DakExportPanel from={from} to={to} classIds={classIds} />}
 
               <ColumnsPanel
                 orderedColumns={orderedColumns}
